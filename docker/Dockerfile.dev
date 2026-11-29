@@ -4,11 +4,22 @@ FROM node:${NODE_VERSION}-bookworm
 ARG USER_UID=1000
 ARG USER_GID=1000
 ARG DOCKER_GID=999
+ARG ANDROID_CMDLINE_TOOLS_BUILD=16111833
+ARG ANDROID_CMDLINE_TOOLS_REVISION=23.0
+ARG ANDROID_CMDLINE_TOOLS_SHA256=0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8
+ARG ANDROID_PLATFORM_VERSION=37.2
+ARG ANDROID_BUILD_TOOLS_VERSION=37.0.0
+ARG ANDROID_NDK_VERSION=27.1.12297006
+ARG ANDROID_EMULATOR_API=36
+
+ENV ANDROID_HOME=/opt/android-sdk
+ENV ANDROID_SDK_ROOT=${ANDROID_HOME}
+ENV ANDROID_AVD_HOME=/opt/android-avd
 
 USER root
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bash ca-certificates curl git gnupg \
+    && apt-get install -y --no-install-recommends bash ca-certificates curl dnsutils git gnupg iproute2 iputils-ping net-tools netcat-openbsd openjdk-17-jdk-headless traceroute unzip \
     && install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/debian/gpg -o /tmp/docker.asc \
     && gpg --dearmor -o /etc/apt/keyrings/docker.gpg /tmp/docker.asc \
@@ -23,10 +34,56 @@ RUN apt-get update \
     && groupadd --gid "${DOCKER_GID}" --non-unique docker \
     && useradd --uid "${USER_UID}" --non-unique --gid app --create-home --shell /bin/bash app \
     && usermod -aG docker app \
+    && ln -s "$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")" /opt/java \
+    && install -d "${ANDROID_HOME}/cmdline-tools" /tmp/android-cmdline-tools \
+    && curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_BUILD}_latest.zip" -o /tmp/android-cmdline-tools.zip \
+    && echo "${ANDROID_CMDLINE_TOOLS_SHA256}  /tmp/android-cmdline-tools.zip" | sha256sum -c - \
+    && unzip -q /tmp/android-cmdline-tools.zip -d /tmp/android-cmdline-tools \
+    && mv /tmp/android-cmdline-tools/cmdline-tools "${ANDROID_HOME}/cmdline-tools/${ANDROID_CMDLINE_TOOLS_REVISION}" \
+    && yes | "${ANDROID_HOME}/cmdline-tools/${ANDROID_CMDLINE_TOOLS_REVISION}/bin/sdkmanager" --sdk_root="${ANDROID_HOME}" --licenses \
+    && "${ANDROID_HOME}/cmdline-tools/${ANDROID_CMDLINE_TOOLS_REVISION}/bin/sdkmanager" --sdk_root="${ANDROID_HOME}" \
+        "platform-tools" \
+        "platforms;android-${ANDROID_PLATFORM_VERSION}" \
+        "build-tools;${ANDROID_BUILD_TOOLS_VERSION}" \
+    && for attempt in 1 2 3; do \
+        if "${ANDROID_HOME}/cmdline-tools/${ANDROID_CMDLINE_TOOLS_REVISION}/bin/sdkmanager" --sdk_root="${ANDROID_HOME}" "ndk;${ANDROID_NDK_VERSION}"; then \
+            break; \
+        fi; \
+        if [ "$attempt" -eq 3 ]; then \
+            echo "Error: Unable to download Android NDK ${ANDROID_NDK_VERSION} after 3 attempts." >&2; \
+            exit 1; \
+        fi; \
+        echo "Android NDK download failed; retrying ($attempt/3)..." >&2; \
+        sleep $((attempt * 10)); \
+    done \
+    && for attempt in 1 2 3; do \
+        if "${ANDROID_HOME}/cmdline-tools/${ANDROID_CMDLINE_TOOLS_REVISION}/bin/sdkmanager" --sdk_root="${ANDROID_HOME}" \
+            "emulator" \
+            "system-images;android-${ANDROID_EMULATOR_API};google_apis;x86_64"; then \
+            break; \
+        fi; \
+        if [ "$attempt" -eq 3 ]; then \
+            echo "Error: Unable to download the Android emulator and API ${ANDROID_EMULATOR_API} system image after 3 attempts." >&2; \
+            exit 1; \
+        fi; \
+        echo "Android emulator download failed; retrying ($attempt/3)..." >&2; \
+        sleep $((attempt * 10)); \
+    done \
+    && chmod -R a+rX "${ANDROID_HOME}" \
+    && chown -R app:app "${ANDROID_HOME}" \
+    && install -d -o app -g app "${ANDROID_AVD_HOME}" \
+    && rm -rf /tmp/android-cmdline-tools /tmp/android-cmdline-tools.zip \
     && mkdir -p /home/app/node_modules \
     && chown -R app:app /home/app
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libdrm2 libpulse0 libxi6 libxkbfile1 \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /home/app
+
+ENV JAVA_HOME=/opt/java
+ENV PATH="${ANDROID_HOME}/cmdline-tools/${ANDROID_CMDLINE_TOOLS_REVISION}/bin:${ANDROID_HOME}/platform-tools:${JAVA_HOME}/bin:${PATH}"
 
 COPY docker/entrypoint-dev.sh /usr/local/bin/entrypoint-dev.sh
 RUN chmod 755 /usr/local/bin/entrypoint-dev.sh
@@ -36,5 +93,11 @@ ENV HOME=/home/app
 EXPOSE 8081
 
 USER app
+RUN printf 'no\n' | "${ANDROID_HOME}/cmdline-tools/${ANDROID_CMDLINE_TOOLS_REVISION}/bin/avdmanager" create avd \
+    --force \
+    --name living-bowl-api-${ANDROID_EMULATOR_API} \
+    --package "system-images;android-${ANDROID_EMULATOR_API};google_apis;x86_64" \
+    --device pixel_2
+
 ENTRYPOINT ["/usr/local/bin/entrypoint-dev.sh"]
 CMD ["sleep", "infinity"]

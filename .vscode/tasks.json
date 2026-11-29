@@ -1,0 +1,23 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Restart test app",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/scripts/restart-test-app.sh"],
+      "problemMatcher": [],
+      "presentation": {
+        "panel": "dedicated",
+        "reveal": "always"
+      }
+    },
+    {
+      "label": "Stop test app",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/scripts/restart-test-app.sh", "stop"],
+      "problemMatcher": []
+    }
+  ]
+}

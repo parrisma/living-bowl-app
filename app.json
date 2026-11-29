@@ -12,14 +12,40 @@
         {
           "supportsRTL": true,
           "supportedLocales": {
-            "ios": ["en", "fr", "zh-Hans", "ja"],
-            "android": ["en", "fr", "zh-Hans", "ja"]
+            "ios": [
+              "en",
+              "fr",
+              "zh-Hans",
+              "ja"
+            ],
+            "android": [
+              "en",
+              "fr",
+              "zh-Hans",
+              "ja"
+            ]
           }
+        }
+      ],
+      [
+        "react-native-ble-plx",
+        {
+          "neverForLocation": true,
+          "bluetoothAlwaysPermission": "Living Bowl uses Bluetooth to find and connect to nearby devices."
         }
       ]
     ],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "CFBundleLocalizations": [
+          "en",
+          "fr",
+          "zh-Hans",
+          "ja"
+        ]
+      },
+      "bundleIdentifier": "com.anonymous.app"
     },
     "android": {
       "blockedPermissions": [
@@ -34,7 +60,13 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_CONNECT"
+      ],
+      "package": "com.anonymous.app"
     },
     "web": {
       "favicon": "./assets/favicon.png"

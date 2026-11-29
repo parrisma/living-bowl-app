@@ -1,0 +1,8 @@
+{
+  "remote.portsAttributes": {
+    "8081": {
+      "label": "Living Bowl test app",
+      "onAutoForward": "openPreview"
+    }
+  }
+}

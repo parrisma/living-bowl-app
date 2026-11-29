@@ -17,6 +17,8 @@ expo-env.d.ts
 *.p12
 *.key
 *.mobileprovision
+/modules/*/android/.gradle/
+/modules/*/android/build/
 
 # Metro
 .metro-health-check*
@@ -46,9 +48,12 @@ yarn-error.*
 /.config/
 /.copilot/
 /.docker/
+/.android/
 /.dotnet/
 /.gitconfig
 /.gnupg/
+/.java/
 /.npm/
 /.ssh/
 /.vscode-server/
+/.emulator_console_auth_token

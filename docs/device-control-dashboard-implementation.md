@@ -8,18 +8,23 @@ The dashboard must show simulated current settings, let the user override
 outputs and tune every exposed parameter, and provide a drill-down for
 controller details.
 
-This phase is a UI and local mock only. It does not connect to hardware, use
-Bluetooth, add native modules, or define a device protocol. Every value shown
-must be clearly marked as simulated.
+The dashboard controls use a local mock and do not send commands to hardware.
+The Bluetooth button opens a separate generic BLE manager for foreground
+scanning and connect/disconnect on Android and iOS. Do not send control
+commands over BLE until the device protocol is defined.
 
 ## Dashboard behavior
 
-Use one scrollable dashboard with a heading, a visible `SIMULATED` status, an
-override count, and the existing compact theme and language controls in the
-top-right. Respect device safe areas so the heading and controls do not
-overlap the status bar or notches. Reserve the existing top-control area before
-scroll content begins so the title never sits behind the theme/language
-dropdowns. Keep status meaning in text, not color alone.
+Use one scrollable dashboard with a centered `Living Bowl` heading and compact
+theme, language, Bluetooth, and Save controls in the top row. Keep the
+Bluetooth and Save icons the same 44px touch height as the theme and language
+controls. Grey the Bluetooth icon while disconnected and the Save icon while
+there are no changes. Do not show a `SIMULATED` badge, override count, or
+explanatory simulation banner. Respect device safe
+areas so the heading and controls do not overlap the status bar or notches.
+Reserve the existing top-control area before scroll content begins so the
+title never sits behind the controls. Keep status meaning in text, not color
+alone.
 
 Use an independent `AUTO` / `OVERRIDE` control for each pump, mist, and LED.
 The three pumps are independent; mist and LED remain automatic and coupled
@@ -36,12 +41,10 @@ unless their own override is enabled.
 - **Tuning parameters:** Keep profile/controller parameter editing in the
   resource's Details view, independently of output override. A user can tune
   automatic behavior without forcing that output into manual override.
-- **Apply changes:** Keep draft edits local and show a sticky action with the
-  number of changed resources/parameters. Apply the full config once; never
-  call the mock for every slider movement. Provide `Discard` for unapplied
-  edits. If leaving Details or discarding would lose drafts, explain that
-  before clearing them. Keep the action above the bottom safe area and do not
-  cover the last form control.
+- **Save changes:** Keep draft edits local and expose a top-row Save icon, with
+  the same action in the Details header. Grey and disable it when there are no
+  edits; save the full config once and never call the mock for every slider
+  movement. Do not add a bottom action bar.
 - **Resume AUTO:** Disable only that resource's override, preserve its
   accepted tuning settings and last value, and leave other overrides unchanged.
   Do not reset values to fixture defaults.
@@ -55,7 +58,9 @@ Show three pump controls (`Pump 1`–`Pump 3`, flow `0–10`), one mist control
 with the raw `0–255` value in Details). For pumps, `0` means off; any positive
 flow maps to at least the configured active PWM floor. Do not expose a slider
 dead zone below the floor. Show pump phase (`ON`/`OFF`) and mist burst state
-as separate read-only labels. In AUTO, automatic mist and LED telemetry must
+as right-aligned status on each resource title row. Keep AUTO, OVERRIDE, and
+the accessible Details icon together on one row, and show the live number
+without a visible `Current` label. In AUTO, automatic mist and LED telemetry must
 reflect the actual combined pump activity; overriding one channel must not
 silently switch the other channels out of AUTO.
 
@@ -190,17 +195,19 @@ Do not persist simulated controls in AsyncStorage.
    validation, and async mock call.
 2. Replace the Hello World/random-number initial screen in `App.tsx` with the
    simulated dashboard and five output meters.
-3. Add per-resource overrides, draft state, a sticky full-config Apply/Discard
-   action, pending/error states, and per-resource Resume AUTO behavior.
+3. Add per-resource overrides, draft state, a top-row full-config Save action,
+   pending/error states, and per-resource Resume AUTO behavior.
 4. Add full-screen pump, mist, LED, and automation details; keep output
    telemetry read-only and allow tuning edits without forcing an override.
 5. Add translated labels to all catalogs and check 320px-wide layouts, large
    text, safe areas, screen-reader announcements, and accessibility focus.
 
 The dashboard uses `@react-native-community/slider` 5.2.1 and
-`react-native-safe-area-context` ~5.11.1, installed with `npx expo install` for
-Expo SDK 58 and the Expo Go workflow. Do not add native build tools or a
-dependency that requires a custom development client for this mock.
+`react-native-safe-area-context` ~5.11.1. BLE management uses
+`react-native-ble-plx` and requires a custom native development build; it is
+unavailable in Expo Go and on web. Request permissions only when the user
+starts a scan. The BLE manager must remain separate from the simulated control
+actions until the controller protocol is documented.
 
 ## Focused validation
 
@@ -210,14 +217,17 @@ dependency that requires a custom development client for this mock.
 - UI-test that AUTO meters are accessible and read-only; one resource can be
   overridden without changing the others; and tuning edits do not enable an
   override.
-- UI-test that Apply calls the mock once with the complete config, preserves
-  drafts across Details, and Discard/Resume AUTO handle unsaved changes
-  explicitly.
+- UI-test that Save calls the mock once with the complete config, preserves
+  drafts across Details, and the Save icon is disabled when there are no edits;
+  verify the main screen has no bottom action bar.
 - UI-test pending, successful, and rejected mock-call states, and verify
   details are reachable, accessible, and distinguish editable config from
   read-only telemetry.
 - Run `npm test -- --runInBand`, `npm run typecheck`, and `npm run lint`.
-- No native build, device permission, hardware, or network access is required.
+- Dashboard mock tests need no native build, permission, hardware, or network.
+- BLE requires native device testing; verify no permission prompt at launch,
+  scan permission grant/denial, discovery, connect, disconnect, and Bluetooth
+  off/unavailable states.
 
 ## Peer review
 
@@ -234,5 +244,7 @@ explicit draft/apply/discard feedback.
 Before any real hardware implementation, confirm the missing numeric
 `HARD_BOUNDS`, duration limits, target blend-factor semantics, LED
 blend-weight semantics, and PWM calibration values against the controller
-firmware. The mock must label provisional values as simulated and must not
-imply that they are safe hardware limits.
+firmware. Provisional values are mock-only and must not be presented as safe
+hardware limits. Show a connected Bluetooth state only after the BLE
+connection succeeds; do not imply that generic BLE connectivity enables
+device-control commands.

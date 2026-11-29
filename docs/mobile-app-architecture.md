@@ -156,6 +156,15 @@ obfuscation or device-integrity checks as the only security control.
   photo-library, or notification permissions. A new feature must not add a
   permission, background mode, or sensitive entitlement without a documented
   need and explicit review.
+- **Approved BLE exception.** The Bluetooth manager scans and connects only
+  after the user opens it and starts a scan. It requests Android scan/connect
+  permissions on API 31+ and foreground fine location on older Android
+  versions; Android's legacy Bluetooth declarations are retained for
+  compatibility. `neverForLocation` is set because the app does not derive
+  location, and may filter some BLE beacons. iOS declares
+  `NSBluetoothAlwaysUsageDescription`. The feature uses no background mode,
+  keeps no device credentials, and sends no device-control protocol commands.
+  The web build reports BLE as unavailable.
 - **Remove scaffold permissions we do not use.** Expo SDK 58's Android base
   manifest adds optional overlay, vibration, and legacy external-storage
   permissions. Block these with `android.blockedPermissions`; retain the
@@ -250,12 +259,13 @@ do not add secure storage or permission-handling code without a feature need.
    limited access, “don't ask again,” and revocation where supported. Keep
    current Jest, type-check, config, and dependency checks green.
 
-**Completion criteria:** generated capabilities match the approved baseline
-(only `INTERNET` is an active Android permission, with no user-granted
-permissions, iOS usage descriptions, background modes, or entitlements); CI
-reports dependency findings and enforces the high/critical policy; no
-unnecessary device access or sensitive local data has been added; and native
-smoke tests confirm no permission prompt on first launch.
+**Completion criteria:** generated capabilities match the reviewed
+`security/device-capabilities.json` baseline, including the foreground-only
+BLE exception and no background modes or entitlements; CI reports dependency
+findings and enforces the high/critical policy; no unnecessary device access
+or sensitive local data has been added; and native smoke tests confirm no
+permission prompt on first launch and permission requests only after scanning
+is requested.
 
 ## Testing strategy
 

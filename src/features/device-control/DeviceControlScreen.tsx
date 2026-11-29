@@ -25,6 +25,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import type { ThemeChoice } from '../../theme/registry';
 import type { ThemeDefinition } from '../../theme/types';
 import type { TFunction } from 'i18next';
+import { BluetoothConnectionsModal } from './BluetoothConnectionsModal';
 import {
   cloneDeviceControlConfig,
   countChangedGroups,
@@ -85,19 +86,20 @@ export default function DeviceControlScreen() {
   const [openDropdown, setOpenDropdown] = useState<'theme' | 'language' | null>(null);
   const [isPending, setIsPending] = useState(false);
   const [errorKey, setErrorKey] = useState<string | null>(null);
-  const [isConfirmingDiscard, setIsConfirmingDiscard] = useState(false);
+  const [hasOpenedBluetoothManager, setHasOpenedBluetoothManager] = useState(false);
+  const [isBluetoothManagerVisible, setIsBluetoothManagerVisible] = useState(false);
+  const [connectedBluetoothName, setConnectedBluetoothName] = useState<string | null>(null);
   const [sliderEpoch, setSliderEpoch] = useState(0);
   const detailsButtons = useRef<Record<string, HostInstance | null>>({});
   const focusAfterDetails = useRef<DetailsResource | null>(null);
   const focusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const responsive = getResponsiveTokens(width);
   const changedCount = countChangedGroups(draftConfig, acceptedConfig);
-  const overrideCount =
-    PUMP_IDS.filter((pumpId) => draftConfig.pumps[pumpId].overrideEnabled).length +
-    Number(draftConfig.mist.overrideEnabled) +
-    Number(draftConfig.led.overrideEnabled);
   const languageCode = locale.slice(0, 2).toUpperCase();
   const selectedThemeLabel = t(themeLabels[themeChoice]);
+  const bluetoothAccessibilityLabel = connectedBluetoothName
+    ? t('bluetoothConnected', { name: connectedBluetoothName })
+    : t('bluetoothNotConnected');
   const translatedThemeOptions: DropdownOption<ThemeChoice>[] = themeOptions.map(({ choice, label }) => ({
     value: choice,
     label: t(label),
@@ -180,19 +182,11 @@ export default function DeviceControlScreen() {
       setDraftConfig(cloneDeviceControlConfig(result.acceptedConfig));
       setTelemetry(result.telemetry);
       setSliderEpoch((epoch) => epoch + 1);
-      setIsConfirmingDiscard(false);
     } catch (error) {
       setErrorKey(error instanceof MockValidationError ? 'invalidConfig' : 'applyError');
     } finally {
       setIsPending(false);
     }
-  }
-
-  function discardChanges() {
-    setDraftConfig(cloneDeviceControlConfig(acceptedConfig));
-    setSliderEpoch((epoch) => epoch + 1);
-    setErrorKey(null);
-    setIsConfirmingDiscard(false);
   }
 
   function openDetails(resource: DetailsResource) {
@@ -265,6 +259,38 @@ export default function DeviceControlScreen() {
         theme={theme}
         value={localeChoice}
       />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={bluetoothAccessibilityLabel}
+        accessibilityState={{ expanded: isBluetoothManagerVisible }}
+        onPress={() => {
+          setHasOpenedBluetoothManager(true);
+          setIsBluetoothManagerVisible(true);
+        }}
+        style={[
+          styles.bluetoothIndicator,
+          {
+            backgroundColor: theme.colors.surface,
+            borderColor: theme.colors.border,
+            opacity: connectedBluetoothName ? 1 : 0.55,
+          },
+        ]}
+      >
+        <Text
+          style={[
+            styles.bluetoothGlyph,
+            { color: connectedBluetoothName ? theme.colors.primary : theme.colors.secondaryText },
+          ]}
+        >
+          ᛒ
+        </Text>
+      </Pressable>
+      <SaveIconButton
+        accessibilityLabel={t(isPending ? 'applying' : 'saveChanges')}
+        disabled={isPending || changedCount === 0}
+        onPress={() => void applyChanges()}
+        theme={theme}
+      />
     </View>
   );
 
@@ -307,27 +333,6 @@ export default function DeviceControlScreen() {
             >
               {t('dashboardTitle')}
             </Text>
-            <View style={styles.statusRow}>
-              <Text
-                accessibilityRole="text"
-                style={[
-                  theme.typography.label,
-                  styles.simulatedBadge,
-                  { color: theme.colors.accent, borderColor: theme.colors.accent },
-                ]}
-              >
-                {t('simulated')}
-              </Text>
-              <Text style={[theme.typography.label, { color: theme.colors.secondaryText }]}>
-                {t('overridesActive', { count: overrideCount })}
-              </Text>
-            </View>
-            <Text
-              accessibilityLiveRegion="polite"
-              style={[theme.typography.body, styles.description, { color: theme.colors.secondaryText }]}
-            >
-              {t('simulatedNote')}
-            </Text>
             {hasError ? (
               <Text accessibilityRole="alert" style={[theme.typography.label, { color: theme.colors.secondaryText }]}>
                 {t('settingsError')}
@@ -348,6 +353,7 @@ export default function DeviceControlScreen() {
                   <ResourceCard
                     key={`pump-${pumpId}`}
                     name={name}
+                    status={t(live.phase)}
                     mode={settings.overrideEnabled ? 'override' : 'auto'}
                     currentValue={live.currentFlow}
                     targetValue={sliderValue}
@@ -378,15 +384,12 @@ export default function DeviceControlScreen() {
                     theme={theme}
                     t={t}
                     disabled={isPending}
-                  >
-                    <Text style={[theme.typography.label, { color: theme.colors.secondaryText }]}>
-                      {t('phase')}: {t(live.phase)}
-                    </Text>
-                  </ResourceCard>
+                  />
                 );
               })}
               <ResourceCard
                 name={t('mistTitle')}
+                status={telemetry.mist.burstOn ? t('burstOn') : t('burstOff')}
                 mode={draftConfig.mist.overrideEnabled ? 'override' : 'auto'}
                 currentValue={telemetry.mist.level}
                 targetValue={draftConfig.mist.manualLevel}
@@ -414,13 +417,10 @@ export default function DeviceControlScreen() {
                 theme={theme}
                 t={t}
                 disabled={isPending}
-              >
-                <Text style={[theme.typography.label, { color: theme.colors.secondaryText }]}>
-                  {t('burstState')}: {telemetry.mist.burstOn ? t('burstOn') : t('burstOff')}
-                </Text>
-              </ResourceCard>
+              />
               <ResourceCard
                 name={t('ledTitle')}
+                status={telemetry.led.currentBrightness > 0 ? t('on') : t('off')}
                 mode={draftConfig.led.overrideEnabled ? 'override' : 'auto'}
                 currentValue={(telemetry.led.currentBrightness / MOCK_BOUNDS.brightness.max) * 100}
                 targetValue={(draftConfig.led.manualBrightness / MOCK_BOUNDS.brightness.max) * 100}
@@ -454,11 +454,7 @@ export default function DeviceControlScreen() {
                 theme={theme}
                 t={t}
                 disabled={isPending}
-              >
-                <Text style={[theme.typography.label, { color: theme.colors.secondaryText }]}>
-                  {t('targetBrightness')}: {formatNumber((telemetry.led.targetBrightness / 255) * 100, locale, 0)}%
-                </Text>
-              </ResourceCard>
+              />
             </View>
             <View
               style={[
@@ -468,37 +464,27 @@ export default function DeviceControlScreen() {
                   borderColor: theme.colors.border,
                   borderRadius: theme.shape.cardRadius,
                   borderWidth: theme.shape.borderWidth,
-                  padding: theme.spacing.card,
+                  padding: Math.min(theme.spacing.card, 12),
                 },
               ]}
             >
-              <Text style={[theme.typography.label, { color: theme.colors.text }]}>{t('automationTitle')}</Text>
-              <Text style={[theme.typography.body, { color: theme.colors.secondaryText }]}>
-                {t('progress')}: {formatNumber(telemetry.evolution.progress * 100, locale, 0)}%
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('detailsLabel', { resource: t('automationTitle') })}
-                disabled={isPending}
-                onPress={() => openDetails({ kind: 'automation' })}
-                style={({ pressed }) => buttonStyle(theme, responsive.buttonMinHeight, pressed, isPending)}
-              >
-                <Text style={[theme.typography.button, { color: theme.colors.onPrimary }]}>{t('viewDetails')}</Text>
-              </Pressable>
+              <View style={styles.cardHeader}>
+                <Text style={[theme.typography.label, styles.cardTitle, { color: theme.colors.text }]}>
+                  {t('automationTitle')}
+                </Text>
+                <Text style={[theme.typography.label, { color: theme.colors.secondaryText }]}>
+                  {t('progress')}: {formatNumber(telemetry.evolution.progress * 100, locale, 0)}%
+                </Text>
+                <DetailsIconButton
+                  label={t('detailsLabel', { resource: t('automationTitle') })}
+                  onPress={() => openDetails({ kind: 'automation' })}
+                  disabled={isPending}
+                  theme={theme}
+                />
+              </View>
             </View>
           </View>
         </ScrollView>
-        <ActionsBar
-          theme={theme}
-          t={t}
-          changedCount={changedCount}
-          pending={isPending}
-          confirmingDiscard={isConfirmingDiscard}
-          onApply={() => void applyChanges()}
-          onRequestDiscard={() => setIsConfirmingDiscard(true)}
-          onConfirmDiscard={discardChanges}
-          onCancelDiscard={() => setIsConfirmingDiscard(false)}
-        />
         <Modal
           visible={selectedDetails !== null}
           animationType="slide"
@@ -523,21 +509,19 @@ export default function DeviceControlScreen() {
               locale={locale}
               t={t}
               disabled={isPending}
-            >
-              <ActionsBar
-                theme={theme}
-                t={t}
-                changedCount={changedCount}
-                pending={isPending}
-                confirmingDiscard={isConfirmingDiscard}
-                onApply={() => void applyChanges()}
-                onRequestDiscard={() => setIsConfirmingDiscard(true)}
-                onConfirmDiscard={discardChanges}
-                onCancelDiscard={() => setIsConfirmingDiscard(false)}
-              />
-            </DetailsModal>
+              saveDisabled={isPending || changedCount === 0}
+              saveLabel={t(isPending ? 'applying' : 'saveChanges')}
+              onSave={() => void applyChanges()}
+            />
           ) : null}
         </Modal>
+        {hasOpenedBluetoothManager ? (
+          <BluetoothConnectionsModal
+            visible={isBluetoothManagerVisible}
+            onClose={() => setIsBluetoothManagerVisible(false)}
+            onConnectionChange={setConnectedBluetoothName}
+          />
+        ) : null}
       </View>
       <StatusBar style={theme.statusBarStyle} />
     </SafeAreaView>
@@ -548,6 +532,7 @@ type Translate = TFunction;
 
 type ResourceCardProps = {
   name: string;
+  status: string;
   mode: 'auto' | 'override';
   currentValue: number;
   targetValue: number;
@@ -571,11 +556,11 @@ type ResourceCardProps = {
   theme: ThemeDefinition;
   t: Translate;
   disabled: boolean;
-  children: React.ReactNode;
 };
 
 function ResourceCard({
   name,
+  status,
   mode,
   currentValue,
   targetValue,
@@ -599,7 +584,6 @@ function ResourceCard({
   theme,
   t,
   disabled,
-  children,
 }: ResourceCardProps) {
   const meterText = t('resourceMeterValue', {
     resource: name,
@@ -625,14 +609,28 @@ function ResourceCard({
           borderColor: theme.colors.border,
           borderRadius: theme.shape.cardRadius,
           borderWidth: theme.shape.borderWidth,
-          padding: theme.spacing.card,
+          padding: Math.min(theme.spacing.card, 12),
         },
       ]}
     >
-      <Text style={[theme.typography.title, styles.cardTitle, { color: theme.colors.text }]}>{name}</Text>
-      <ModeSelector mode={mode} name={name} onChange={onModeChange} theme={theme} t={t} disabled={disabled} />
+      <View style={styles.cardHeader}>
+        <Text style={[theme.typography.title, styles.cardTitle, { color: theme.colors.text }]}>{name}</Text>
+        <Text accessibilityRole="text" style={[theme.typography.label, { color: theme.colors.secondaryText }]}>
+          {status}
+        </Text>
+      </View>
+      <View style={styles.controlRow}>
+        <ModeSelector mode={mode} name={name} onChange={onModeChange} theme={theme} t={t} disabled={disabled} />
+        <DetailsIconButton
+          buttonRef={detailsRef}
+          label={detailsLabel}
+          onPress={onDetails}
+          disabled={disabled}
+          theme={theme}
+        />
+      </View>
       <View style={styles.values}>
-        <ValueSummary label={t('currentValue')} value={displayCurrent(currentValue)} theme={theme} />
+        <ValueSummary label={t('currentValue')} value={displayCurrent(currentValue)} theme={theme} hideLabel />
         {mode === 'override' ? (
           <ValueSummary label={t('draftTarget')} value={displayTarget(targetValue)} theme={theme} />
         ) : null}
@@ -685,18 +683,73 @@ function ResourceCard({
           value={sliderValue}
         />
       )}
-      <View style={styles.statusText}>{children}</View>
-      <Pressable
-        ref={detailsRef}
-        accessibilityRole="button"
-        accessibilityLabel={detailsLabel}
-        disabled={disabled}
-        onPress={onDetails}
-        style={({ pressed }) => buttonStyle(theme, 44, pressed, disabled)}
-      >
-        <Text style={[theme.typography.button, { color: theme.colors.onPrimary }]}>{t('viewDetails')}</Text>
-      </Pressable>
     </View>
+  );
+}
+
+function DetailsIconButton({
+  buttonRef,
+  label,
+  onPress,
+  disabled,
+  theme,
+}: {
+  buttonRef?: (node: HostInstance | null) => void;
+  label: string;
+  onPress: () => void;
+  disabled: boolean;
+  theme: ThemeDefinition;
+}) {
+  return (
+    <Pressable
+      ref={buttonRef}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [buttonStyle(theme, 44, pressed, disabled), styles.detailsButton]}
+    >
+      <Text style={[theme.typography.button, styles.detailsIcon, { color: theme.colors.onPrimary }]}>i</Text>
+    </Pressable>
+  );
+}
+
+function SaveIconButton({
+  accessibilityLabel,
+  disabled,
+  onPress,
+  theme,
+}: {
+  accessibilityLabel: string;
+  disabled: boolean;
+  onPress: () => void;
+  theme: ThemeDefinition;
+}) {
+  const iconColor = disabled ? theme.colors.secondaryText : theme.colors.onPrimary;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.saveButton,
+        {
+          backgroundColor: disabled ? theme.colors.surface : theme.colors.primary,
+          borderColor: disabled ? theme.colors.border : theme.colors.primary,
+          borderRadius: theme.shape.buttonRadius,
+          borderWidth: theme.shape.borderWidth,
+          opacity: pressed ? theme.interaction.pressedOpacity : 1,
+        },
+      ]}
+    >
+      <View style={[styles.saveGlyph, { borderColor: iconColor }]}>
+        <View style={[styles.saveGlyphSlot, { backgroundColor: iconColor }]} />
+        <View style={[styles.saveGlyphLabel, { borderColor: iconColor }]} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -750,127 +803,27 @@ function ModeSelector({
   );
 }
 
-function ValueSummary({ label, value, theme }: { label: string; value: string; theme: ThemeDefinition }) {
-  return (
-    <View style={styles.valueSummary}>
-      <Text style={[theme.typography.label, { color: theme.colors.secondaryText }]}>{label}</Text>
-      <Text style={[theme.typography.result, styles.valueText, { color: theme.colors.text }]}>{value}</Text>
-    </View>
-  );
-}
-
-function ActionsBar({
-  theme,
-  t,
-  changedCount,
-  pending,
-  confirmingDiscard,
-  onApply,
-  onRequestDiscard,
-  onConfirmDiscard,
-  onCancelDiscard,
-}: {
-  theme: ThemeDefinition;
-  t: Translate;
-  changedCount: number;
-  pending: boolean;
-  confirmingDiscard: boolean;
-  onApply: () => void;
-  onRequestDiscard: () => void;
-  onConfirmDiscard: () => void;
-  onCancelDiscard: () => void;
-}) {
-  return (
-    <View style={[styles.actionsBar, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-      {confirmingDiscard ? (
-        <View style={styles.discardConfirmation}>
-          <Text accessibilityRole="alert" style={[theme.typography.label, { color: theme.colors.text }]}>
-            {t('discardChangesMessage')}
-          </Text>
-          <View style={styles.actionButtons}>
-            <ActionButton
-              label={t('keepEditing')}
-              onPress={onCancelDiscard}
-              theme={theme}
-              minHeight={44}
-              secondary
-            />
-            <ActionButton
-              label={t('confirmDiscard')}
-              onPress={onConfirmDiscard}
-              theme={theme}
-              minHeight={44}
-            />
-          </View>
-        </View>
-      ) : (
-        <>
-          <Text accessibilityLiveRegion="polite" style={[theme.typography.label, { color: theme.colors.text }]}>
-            {pending ? t('applying') : t('unsavedCount', { count: changedCount })}
-          </Text>
-          <View style={styles.actionButtons}>
-            <ActionButton
-              label={t('discardChanges')}
-              onPress={onRequestDiscard}
-              theme={theme}
-              minHeight={44}
-              secondary
-              disabled={pending || changedCount === 0}
-            />
-            <ActionButton
-              label={pending ? t('applying') : t('applyChanges')}
-              onPress={onApply}
-              theme={theme}
-              minHeight={44}
-              disabled={pending || changedCount === 0}
-            />
-          </View>
-        </>
-      )}
-    </View>
-  );
-}
-
-function ActionButton({
+function ValueSummary({
   label,
-  onPress,
+  value,
   theme,
-  minHeight,
-  secondary = false,
-  disabled = false,
+  hideLabel = false,
 }: {
   label: string;
-  onPress: () => void;
+  value: string;
   theme: ThemeDefinition;
-  minHeight: number;
-  secondary?: boolean;
-  disabled?: boolean;
+  hideLabel?: boolean;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.actionButton,
-        {
-          backgroundColor: secondary ? theme.colors.surface : theme.colors.primary,
-          borderColor: theme.colors.border,
-          borderRadius: theme.shape.buttonRadius,
-          borderWidth: secondary ? theme.shape.borderWidth : 0,
-          minHeight,
-          opacity: pressed ? theme.interaction.pressedOpacity : disabled ? 0.55 : 1,
-          paddingHorizontal: theme.spacing.buttonHorizontal / 2,
-          paddingVertical: theme.spacing.buttonVertical / 2,
-        },
-      ]}
-    >
-      <Text style={[theme.typography.button, { color: secondary ? theme.colors.text : theme.colors.onPrimary }]}>
-        {label}
+    <View style={styles.valueSummary}>
+      {!hideLabel ? <Text style={[theme.typography.label, { color: theme.colors.secondaryText }]}>{label}</Text> : null}
+      <Text
+        accessibilityLabel={`${label}: ${value}`}
+        style={[theme.typography.result, styles.valueText, { color: theme.colors.text }]}
+      >
+        {value}
       </Text>
-    </Pressable>
+    </View>
   );
 }
 
@@ -886,7 +839,9 @@ function DetailsModal({
   locale,
   t,
   disabled,
-  children,
+  saveDisabled,
+  saveLabel,
+  onSave,
 }: {
   resource: DetailsResource;
   config: DeviceControlConfig;
@@ -899,13 +854,21 @@ function DetailsModal({
   locale: string;
   t: Translate;
   disabled: boolean;
-  children: React.ReactNode;
+  saveDisabled: boolean;
+  saveLabel: string;
+  onSave: () => void;
 }) {
   const title = getDetailsTitle(resource, t);
   return (
     <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={[styles.modal, { backgroundColor: theme.colors.background }]}>
       <View style={[styles.modalHeader, { borderColor: theme.colors.border, paddingHorizontal: responsive.screenHorizontal }]}>
         <Text style={[theme.typography.title, styles.modalTitle, { color: theme.colors.text }]}>{title}</Text>
+        <SaveIconButton
+          accessibilityLabel={saveLabel}
+          disabled={saveDisabled}
+          onPress={onSave}
+          theme={theme}
+        />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('closeDetails')}
@@ -1008,7 +971,6 @@ function DetailsModal({
           ) : null}
         </View>
       </ScrollView>
-      {children}
     </SafeAreaView>
   );
 }
@@ -1700,29 +1662,39 @@ const styles = StyleSheet.create({
   scrollContent: { alignItems: 'center' },
   topControls: { alignItems: 'center', flexDirection: 'row', justifyContent: 'flex-end', zIndex: 2 },
   fixedControls: { alignItems: 'center', elevation: 2, position: 'relative', zIndex: 2 },
-  title: { marginBottom: 8 },
-  statusRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 8 },
-  simulatedBadge: { borderWidth: 1, borderRadius: 12, overflow: 'hidden', paddingHorizontal: 10, paddingVertical: 3 },
-  description: { marginBottom: 16 },
+  title: { alignSelf: 'stretch', marginBottom: 8, textAlign: 'center' },
+  bluetoothIndicator: {
+    alignItems: 'center',
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    height: 44,
+    justifyContent: 'center',
+    opacity: 0.55,
+    width: 44,
+  },
+  bluetoothGlyph: { fontSize: 24, lineHeight: 28 },
   cards: { gap: 12 },
-  card: { gap: 12, width: '100%' },
-  cardTitle: { fontSize: 22, lineHeight: 28 },
-  modeGroup: { flexDirection: 'row', gap: 8 },
+  card: { gap: 8, width: '100%' },
+  cardHeader: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between' },
+  cardTitle: { flex: 1, fontSize: 19, lineHeight: 24 },
+  controlRow: { alignItems: 'center', flexDirection: 'row', gap: 8 },
+  detailsButton: { alignSelf: 'auto', borderRadius: 22, height: 44, minWidth: 44, paddingHorizontal: 0, width: 44 },
+  detailsIcon: { fontSize: 18, textAlign: 'center' },
+  saveButton: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },
+  saveGlyph: { borderRadius: 2, borderWidth: 2, height: 18, position: 'relative', width: 18 },
+  saveGlyphSlot: { height: 6, position: 'absolute', right: 2, top: 0, width: 4 },
+  saveGlyphLabel: { borderWidth: 1, bottom: 1, height: 5, left: 3, position: 'absolute', right: 3 },
+  modeGroup: { flex: 1, flexDirection: 'row', gap: 6 },
   modeOption: { alignItems: 'center', flex: 1, justifyContent: 'center', paddingHorizontal: 8 },
-  values: { flexDirection: 'row', gap: 12 },
+  values: { flexDirection: 'row', gap: 8 },
   valueSummary: { flex: 1 },
-  valueText: { fontSize: 22, lineHeight: 28 },
-  meterTrack: { borderRadius: 8, height: 12, overflow: 'hidden' },
+  valueText: { fontSize: 20, lineHeight: 24 },
+  meterTrack: { borderRadius: 8, height: 8, overflow: 'hidden' },
   meterFill: { height: '100%' },
   slider: { height: 44, width: '100%' },
-  statusText: { gap: 4 },
   button: { alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch' },
   dismissOverlay: { ...StyleSheet.absoluteFill, elevation: 1, zIndex: 1 },
-  automationCard: { gap: 10, marginTop: 12 },
-  actionsBar: { borderTopWidth: StyleSheet.hairlineWidth, gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
-  actionButtons: { flexDirection: 'row', gap: 8 },
-  actionButton: { alignItems: 'center', flex: 1, justifyContent: 'center' },
-  discardConfirmation: { gap: 8 },
+  automationCard: { gap: 4, marginTop: 8 },
   modal: { flex: 1 },
   modalHeader: {
     alignItems: 'center',

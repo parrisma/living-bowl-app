@@ -1,5 +1,11 @@
 {
   "androidPermissions": [
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.BLUETOOTH",
+    "android.permission.BLUETOOTH_ADMIN",
+    "android.permission.BLUETOOTH_CONNECT",
+    "android.permission.BLUETOOTH_SCAN",
     "android.permission.INTERNET"
   ],
   "androidBlockedPermissions": [
@@ -8,7 +14,9 @@
     "android.permission.VIBRATE",
     "android.permission.WRITE_EXTERNAL_STORAGE"
   ],
-  "iosUsageDescriptions": [],
+  "iosUsageDescriptions": [
+    "NSBluetoothAlwaysUsageDescription"
+  ],
   "iosBackgroundModes": [],
   "iosEntitlements": []
 }
